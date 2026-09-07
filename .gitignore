@@ -3,5 +3,7 @@ __pycache__/
 fixtures/
 bin/
 obj/
-*.msi
+publish/
+dist/
 *.wixpdb
+.vs/

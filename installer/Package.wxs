@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Glance per-user MSI: installs to %LocalAppData%\Programs\Glance, registers the Run key
+     (starts with Windows), adds a Start-menu shortcut and launches the app after install. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="Glance" Manufacturer="Glance" Version="2.0.0" Language="1033" Scope="perUser"
+           UpgradeCode="7C2E1B5A-4F3D-4E8B-9A6C-2D1F0B7E9A31" InstallerVersion="500" Compressed="yes">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Glance is already installed." AllowSameVersionUpgrades="yes" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <Icon Id="glance.ico" SourceFile="..\src\Glance\glance.ico" />
+    <Property Id="ARPPRODUCTICON" Value="glance.ico" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+    <Property Id="ARPCOMMENTS" Value="Press Space in File Explorer to preview the selected file." />
+
+    <!-- Stop a running instance before files are replaced / removed. -->
+    <util:CloseApplication Id="CloseGlance" Target="Glance.exe" CloseMessage="no" TerminateProcess="0" Timeout="3" RebootPrompt="no" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsDir" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Glance" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <!-- Per-user install: Windows Installer requires an HKCU key path, so all files share one component. -->
+      <Component Id="AppBinaries" Guid="3E7A9C2D-6B41-4F0E-8D2A-5C1B9E7F4A63">
+        <RegistryValue Root="HKCU" Key="Software\Glance" Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+        <File Id="GlanceExe" Source="$(PublishDir)\Glance.exe" />
+        <File Source="$(PublishDir)\Glance.dll" />
+        <File Source="$(PublishDir)\Glance.deps.json" />
+        <File Source="$(PublishDir)\Glance.runtimeconfig.json" />
+        <File Source="$(PublishDir)\Microsoft.Web.WebView2.Core.dll" />
+        <File Source="$(PublishDir)\Microsoft.Web.WebView2.WinForms.dll" />
+        <File Source="$(PublishDir)\Microsoft.Web.WebView2.Wpf.dll" />
+        <File Source="$(PublishDir)\WebView2Loader.dll" />
+        <File Source="$(PublishDir)\Microsoft.Windows.SDK.NET.dll" />
+        <File Source="$(PublishDir)\WinRT.Runtime.dll" />
+        <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+        <RemoveFolder Id="RemoveProgramsDir" Directory="ProgramsDir" On="uninstall" />
+      </Component>
+    </ComponentGroup>
+
+    <Component Id="RunAtStartup" Directory="INSTALLFOLDER">
+      <RegistryValue Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="Glance"
+                     Type="string" Value="&quot;[INSTALLFOLDER]Glance.exe&quot;" KeyPath="yes" />
+    </Component>
+
+    <Component Id="StartMenuShortcut" Directory="ProgramMenuFolder">
+      <Shortcut Id="GlanceShortcut" Name="Glance" Description="Press Space in File Explorer to preview files"
+                Target="[INSTALLFOLDER]Glance.exe" WorkingDirectory="INSTALLFOLDER" Icon="glance.ico" />
+      <RegistryValue Root="HKCU" Key="Software\Glance" Name="Shortcut" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <Feature Id="Main" Title="Glance" Level="1">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentRef Id="RunAtStartup" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+
+    <!-- Launch after a (re)install, not on uninstall. -->
+    <CustomAction Id="LaunchGlance" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]Glance.exe&quot;"
+                  Execute="immediate" Return="asyncNoWait" Impersonate="yes" />
+    <InstallExecuteSequence>
+      <Custom Action="LaunchGlance" After="InstallFinalize" Condition="NOT (REMOVE~=&quot;ALL&quot;)" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>
