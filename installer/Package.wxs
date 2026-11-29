@@ -2,7 +2,7 @@
 <!-- Glance per-user MSI: installs to %LocalAppData%\Programs\Glance, registers the Run key
      (starts with Windows), adds a Start-menu shortcut and launches the app after install. -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
-  <Package Name="Glance" Manufacturer="Glance" Version="2.0.0" Language="1033" Scope="perUser"
+  <Package Name="Glance" Manufacturer="Glance" Version="2.0.1" Language="1033" Scope="perUser"
            UpgradeCode="7C2E1B5A-4F3D-4E8B-9A6C-2D1F0B7E9A31" InstallerVersion="500" Compressed="yes">
     <MajorUpgrade DowngradeErrorMessage="A newer version of Glance is already installed." AllowSameVersionUpgrades="yes" />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
@@ -12,7 +12,11 @@
     <Property Id="ARPNOREPAIR" Value="1" />
     <Property Id="ARPCOMMENTS" Value="Press Space in File Explorer to preview the selected file." />
 
-    <!-- Stop a running instance before files are replaced / removed. -->
+    <!-- Stop a running instance before files are replaced / removed: ask it to quit, then close it if it is still there.
+         Restart Manager is off because it cannot close a hidden tray app and stalls for 30 s trying. -->
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
+    <CustomAction Id="QuitGlance" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]Glance.exe&quot; --quit"
+                  Execute="immediate" Return="ignore" Impersonate="yes" />
     <util:CloseApplication Id="CloseGlance" Target="Glance.exe" CloseMessage="no" TerminateProcess="0" Timeout="3" RebootPrompt="no" />
 
     <StandardDirectory Id="LocalAppDataFolder">
@@ -58,11 +62,16 @@
       <ComponentRef Id="StartMenuShortcut" />
     </Feature>
 
-    <!-- Launch after a (re)install, not on uninstall. -->
+    <!-- Launch after a (re)install, not on uninstall. Right after an upgrade the new Glance.dll can still be
+         locked (e.g. by a virus scan) and the app dies on load, so wait ~3 s first (ping: a hidden, dependency-free sleep). -->
+    <SetProperty Id="WixQuietExecCmdLine" Value="&quot;[System64Folder]ping.exe&quot; -n 4 127.0.0.1" Before="WaitForFiles" Sequence="execute" />
+    <CustomAction Id="WaitForFiles" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="immediate" Return="ignore" />
     <CustomAction Id="LaunchGlance" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]Glance.exe&quot;"
                   Execute="immediate" Return="asyncNoWait" Impersonate="yes" />
     <InstallExecuteSequence>
-      <Custom Action="LaunchGlance" After="InstallFinalize" Condition="NOT (REMOVE~=&quot;ALL&quot;)" />
+      <Custom Action="QuitGlance" Before="InstallValidate" Condition="Installed OR WIX_UPGRADE_DETECTED" />
+      <Custom Action="WaitForFiles" After="InstallFinalize" Condition="NOT (REMOVE~=&quot;ALL&quot;)" />
+      <Custom Action="LaunchGlance" After="WaitForFiles" Condition="NOT (REMOVE~=&quot;ALL&quot;)" />
     </InstallExecuteSequence>
   </Package>
 </Wix>

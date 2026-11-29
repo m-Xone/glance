@@ -23,5 +23,6 @@ if ($LASTEXITCODE) { throw "msi build failed" }
 $msi = Get-ChildItem $dist -Filter *.msi | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 $ver = (Get-Item (Join-Path $publish "Glance.dll")).VersionInfo.ProductVersion
 $final = Join-Path $dist "Glance-$ver.msi"
-if ($msi.FullName -ne $final) { Move-Item $msi.FullName $final -Force }
+# Copy, not move: the WiX output is hard-linked to obj, so a moved file would be overwritten by the next build.
+if ($msi.FullName -ne $final) { Copy-Item $msi.FullName $final -Force; Remove-Item $msi.FullName }
 Write-Host ("Built {0} ({1:n1} MB)" -f $final, ((Get-Item $final).Length / 1MB)) -ForegroundColor Green

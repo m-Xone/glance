@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -35,6 +36,14 @@ html,body{margin:0;padding:0;background:#ececec;}
 .md h1,.md h2{border-bottom:1px solid #eaecef;padding-bottom:.3em;}
 .md input[type=checkbox]{margin-right:6px;}
 </style>";
+
+    // Everything read from a document is untrusted: only well-formed values may reach markup.
+    static readonly Regex HexColor = new("^#[0-9A-Fa-f]{3,8}$", RegexOptions.CultureInvariant);
+    static readonly Regex NamedColor = new("^[A-Za-z]{1,30}$", RegexOptions.CultureInvariant);
+    static readonly Regex HexChar = new("^[0-9A-Fa-f]{1,6}$", RegexOptions.CultureInvariant);
+    static readonly Regex FontName = new(@"^[\p{L}\p{N} ._-]{1,80}$", RegexOptions.CultureInvariant);
+    static string SafeColor(string? c) => c != null && (HexColor.IsMatch(c) || NamedColor.IsMatch(c)) ? c : "";
+    static string SpanAttr(string? v) => int.TryParse(v, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n is > 0 and <= 1000 ? $" colspan='{n}'" : "";
 
     public static string Wrap(string body, string cls = "") =>
         $"<!doctype html><html><head><meta charset='utf-8'>{BaseCss}</head><body><div class='sheet {cls}'>{body}</div></body></html>";
@@ -162,7 +171,7 @@ html,body{margin:0;padding:0;background:#ececec;}
                     foreach (var tc in tr.Elements(W + "tc"))
                     {
                         var span = (string?)tc.Element(W + "tcPr")?.Element(W + "gridSpan")?.Attribute(W + "val");
-                        sb.Append(span != null ? $"<td colspan='{span}'>" : "<td>");
+                        sb.Append("<td").Append(SpanAttr(span)).Append('>');
                         var inner = new StringBuilder();
                         DocxBlocks(tc.Elements(), inner, pkg, rels, numbering);
                         sb.Append(inner);
@@ -238,11 +247,11 @@ html,body{margin:0;padding:0;background:#ececec;}
             if (rPr.Element(W + "u") != null && ((string?)rPr.Element(W + "u")!.Attribute(W + "val")) != "none") style.Append("text-decoration:underline;");
             if (On("strike") || On("dstrike")) style.Append("text-decoration:line-through;");
             var color = (string?)rPr.Element(W + "color")?.Attribute(W + "val");
-            if (color != null && color != "auto" && color.Length == 6) style.Append("color:#").Append(color).Append(';');
+            if (color != null && color != "auto" && SafeColor("#" + color) is { Length: > 0 } cc) style.Append("color:").Append(cc).Append(';');
             var sz = (string?)rPr.Element(W + "sz")?.Attribute(W + "val");
             if (sz != null && double.TryParse(sz, NumberStyles.Any, CultureInfo.InvariantCulture, out var half)) style.Append("font-size:").Append(half / 2).Append("pt;");
             var hl = (string?)rPr.Element(W + "highlight")?.Attribute(W + "val");
-            if (hl != null && hl != "none") style.Append("background:").Append(hl).Append(';');
+            if (hl != "none" && SafeColor(hl) is { Length: > 0 } hc) style.Append("background:").Append(hc).Append(';');
             var va = (string?)rPr.Element(W + "vertAlign")?.Attribute(W + "val");
             if (va == "superscript") { open.Append("<sup>"); close.Insert(0, "</sup>"); }
             else if (va == "subscript") { open.Append("<sub>"); close.Insert(0, "</sub>"); }
@@ -254,7 +263,7 @@ html,body{margin:0;padding:0;background:#ececec;}
             if (child.Name == W + "t") text.Append(Html.Escape(child.Value));
             else if (child.Name == W + "tab") text.Append("&emsp;");
             else if (child.Name == W + "br") text.Append(((string?)child.Attribute(W + "type")) == "page" ? "<hr style='border:none;border-top:1px dashed #ccc;margin:12px 0'>" : "<br>");
-            else if (child.Name == W + "sym") text.Append("&#x").Append((string?)child.Attribute(W + "char") ?? "25CF").Append(';');
+            else if (child.Name == W + "sym") text.Append("&#x").Append((string?)child.Attribute(W + "char") is { } ch && HexChar.IsMatch(ch) ? ch : "25CF").Append(';');
             else if (child.Name == W + "drawing" || child.Name == W + "pict" || child.Name == W + "object")
             {
                 var blip = child.Descendants(A + "blip").FirstOrDefault();
@@ -439,7 +448,8 @@ html,body{margin:0;padding:0;background:#ececec;}
     sealed class Theme
     {
         public Dictionary<string, string> Colors = new();
-        public string Resolve(XElement? colorParent)
+        public string Resolve(XElement? colorParent) => SafeColor(ResolveRaw(colorParent));
+        string ResolveRaw(XElement? colorParent)
         {
             if (colorParent == null) return "";
             var srgb = colorParent.Element(A + "srgbClr");
@@ -498,7 +508,7 @@ html,body{margin:0;padding:0;background:#ececec;}
         public Dictionary<string, XElement> MasterPh = new();
     }
 
-    public static (string html, double width, double height) PptxToHtml(string path)
+    public static (string html, double width, double height) PptxToHtml(string path, string scriptNonce)
     {
         using var pkg = new Pkg(path);
         var pres = pkg.Xml("ppt/presentation.xml") ?? throw new InvalidDataException("ppt/presentation.xml missing");
@@ -545,7 +555,7 @@ html,body{margin:0;padding:0;background:#ececec;}
                 ShapeHtml(shape, parts, ctx, null);
             slides.Add($"<div class='slide' style='width:{W:0.#}px;height:{H:0.#}px;background:{bg}'>{parts}</div>");
         }
-        return (SlidesPage(slides, W, H), W, H);
+        return (SlidesPage(slides, W, H, scriptNonce), W, H);
     }
 
     static Theme LoadTheme(Pkg pkg, string part)
@@ -667,7 +677,7 @@ html,body{margin:0;padding:0;background:#ececec;}
                     {
                         var span = (string?)tc.Attribute("gridSpan");
                         var fill = ctx.Theme.Resolve(tc.Element(A + "tcPr")?.Element(A + "solidFill"));
-                        rows.Append(span != null ? $"<td colspan='{span}'" : "<td").Append(fill.Length > 0 ? $" style='background:{fill}'" : "").Append('>');
+                        rows.Append("<td").Append(SpanAttr(span)).Append(fill.Length > 0 ? $" style='background:{fill}'" : "").Append('>');
                         rows.Append(TextBodyHtml(tc.Element(A + "txBody"), ctx, 14, false, "flex-start"));
                         rows.Append("</td>");
                     }
@@ -756,7 +766,7 @@ html,body{margin:0;padding:0;background:#ececec;}
                     if ((string?)rPr.Attribute("i") == "1") css.Append("font-style:italic;");
                     var u = (string?)rPr.Attribute("u"); if (u != null && u != "none") css.Append("text-decoration:underline;");
                     var c = ctx.Theme.Resolve(rPr.Element(A + "solidFill")); if (c.Length > 0) css.Append("color:").Append(c).Append(';');
-                    var face = (string?)rPr.Element(A + "latin")?.Attribute("typeface"); if (face != null && !face.StartsWith("+")) css.Append("font-family:'").Append(face).Append("',Calibri,sans-serif;");
+                    var face = (string?)rPr.Element(A + "latin")?.Attribute("typeface"); if (face != null && FontName.IsMatch(face)) css.Append("font-family:'").Append(face).Append("',Calibri,sans-serif;");
                 }
                 css.Insert(0, $"font-size:{size:0.#}pt;");
                 var text = node.Element(A + "t")?.Value ?? "";
@@ -771,7 +781,7 @@ html,body{margin:0;padding:0;background:#ececec;}
         return $"<div style='display:flex;flex-direction:column;justify-content:{anchor};height:100%;padding:5px 7px;box-sizing:border-box'>{sb}</div>";
     }
 
-    static string SlidesPage(List<string> slides, double W, double H) => $@"<!doctype html><html><head><meta charset='utf-8'><style>
+    static string SlidesPage(List<string> slides, double W, double H, string nonce) => $@"<!doctype html><html><head><meta charset='utf-8'><style>
 html,body{{margin:0;height:100%;background:#3a3a3a;overflow:hidden;font-family:Calibri,'Segoe UI',Arial,sans-serif}}
 #stage{{position:absolute;left:0;top:0;transform-origin:0 0}}
 .slide{{position:relative;display:none;overflow:hidden;box-shadow:0 2px 14px rgba(0,0,0,.5)}}
@@ -782,7 +792,7 @@ html,body{{margin:0;height:100%;background:#3a3a3a;overflow:hidden;font-family:C
 .sh table{{border-collapse:collapse;width:100%;height:100%}}
 .sh td{{border:1px solid #999;padding:2px 6px;vertical-align:top;font-size:14pt}}
 </style></head><body><div id='stage'>{string.Concat(slides)}</div>
-<script>
+<script nonce='{nonce}'>
 var cur=0,N={slides.Count},W={W:0.#},H={H:0.#};
 function fit(){{var s=Math.min(innerWidth/(W+40),innerHeight/(H+40));var st=document.getElementById('stage');
  st.style.transform='translate('+((innerWidth-W*s)/2)+'px,'+((innerHeight-H*s)/2)+'px) scale('+s+')';}}

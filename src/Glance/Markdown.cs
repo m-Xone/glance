@@ -134,6 +134,7 @@ internal static class Markdown
             var m = Regex.Match(lines[i], @"^(\s*)(?:([-*+])|(\d+)[.)])\s+(.*)$");
             if (!m.Success || m.Groups[1].Value.Length != indent) break;
             var item = new StringBuilder(m.Groups[4].Value);
+            var nested = new StringBuilder();
             i++;
             // continuation / nested
             while (i < lines.Length)
@@ -146,9 +147,7 @@ internal static class Markdown
                 var nm = Regex.Match(lines[i], @"^(\s*)(?:([-*+])|(\d+)[.)])\s+");
                 if (nm.Success && nm.Groups[1].Value.Length > indent)
                 {
-                    var nested = new StringBuilder();
                     i = List(lines, i, nested, nm.Groups[1].Value.Length);
-                    item.Append(nested);
                     continue;
                 }
                 if (nm.Success) break;
@@ -157,27 +156,23 @@ internal static class Markdown
             }
             var text = item.ToString();
             var task = Regex.Match(text, @"^\[( |x|X)\]\s+");
+            sb.Append("<li>");
             if (task.Success)
-                text = $"<input type='checkbox' disabled{(task.Groups[1].Value != " " ? " checked" : "")}> " + text[task.Length..];
-            sb.Append("<li>").Append(InlineKeepingHtmlLists(text)).Append("</li>");
+            {
+                sb.Append($"<input type='checkbox' disabled{(task.Groups[1].Value != " " ? " checked" : "")}> ");
+                text = text[task.Length..];
+            }
+            sb.Append(Inline(text)).Append(nested).Append("</li>");
         }
         sb.Append(ordered ? "</ol>\n" : "</ul>\n");
         return i;
     }
 
-    static string InlineKeepingHtmlLists(string text)
-    {
-        int idx = text.IndexOf("<ul>", StringComparison.Ordinal);
-        int idx2 = text.IndexOf("<ol>", StringComparison.Ordinal);
-        if (idx < 0 || (idx2 >= 0 && idx2 < idx)) idx = idx2;
-        if (idx < 0) return Inline(text);
-        return Inline(text[..idx]) + text[idx..];
-    }
-
     public static string Inline(string s)
     {
         var codes = new List<string>();
-        s = Regex.Replace(s, @"(`+)(.+?)\1", m => { codes.Add("<code>" + Html.Escape(m.Groups[2].Value.Trim()) + "</code>"); return $"{codes.Count - 1}"; });
+        s = s.Replace("\u0001", "");
+        s = Regex.Replace(s, @"(`+)(.+?)\1", m => { codes.Add("<code>" + Html.Escape(m.Groups[2].Value.Trim()) + "</code>"); return $"\u0001{codes.Count - 1}\u0001"; });
         s = Html.Escape(s);
         s = Regex.Replace(s, @"!\[([^\]]*)\]\(([^)\s]+)(?:\s+&quot;[^&]*&quot;)?\)", "<img alt=\"$1\" src=\"$2\">");
         s = Regex.Replace(s, @"\[([^\]]+)\]\(([^)\s]+)(?:\s+&quot;[^&]*&quot;)?\)", "<a href=\"$2\">$1</a>");
@@ -189,7 +184,7 @@ internal static class Markdown
         s = Regex.Replace(s, @"~~(.+?)~~", "<del>$1</del>");
         s = Regex.Replace(s, @"(?<![""'>=])\b(https?://[^\s<]+[^\s<.,;:!?)])", "<a href=\"$1\">$1</a>");
         s = s.Replace("  \n", "<br>\n");
-        s = Regex.Replace(s, "(\\d+)", m => codes[int.Parse(m.Groups[1].Value)]);
+        s = Regex.Replace(s, "\u0001(\\d+)\u0001", m => codes[int.Parse(m.Groups[1].Value)]);
         return s;
     }
 }

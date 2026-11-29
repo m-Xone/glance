@@ -16,7 +16,7 @@ static class Program
     {
         Directory.CreateDirectory(DataDir);
         string? arg = args.Length > 0 && (File.Exists(args[0]) || Directory.Exists(args[0])) ? Path.GetFullPath(args[0]) : null;
-        if (args.Contains("--quit")) { Forward("--quit"); return; }
+        if (args.Contains("--quit")) { QuitRunning(); return; }
         var mutex = new Mutex(false, MutexName, out bool createdNew);
         if (!createdNew)
         {
@@ -29,6 +29,15 @@ static class Program
         Application.ThreadException += (_, e) => Log("unhandled: " + e.Exception);
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log("fatal: " + e.ExceptionObject);
         Application.Run(new TrayContext(arg));
+    }
+
+    /// <summary>Stop the running instance and wait until it is gone (the installer relies on this).</summary>
+    static void QuitRunning()
+    {
+        if (!Mutex.TryOpenExisting(MutexName, out var running)) return;
+        running.Dispose();
+        Forward("--quit");
+        for (int i = 0; i < 50 && Mutex.TryOpenExisting(MutexName, out var m); i++) { m.Dispose(); Thread.Sleep(100); }
     }
 
     public static void Log(string msg)

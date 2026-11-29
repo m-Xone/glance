@@ -11,7 +11,7 @@ Windows SDK projection assembly); the installer is a 5 MB MSI.
 
 ## Install
 
-Double-click `dist\Glance-<version>.msi` (per-user install, no admin prompt). It:
+Download the MSI from [Releases](https://github.com/m-Xone/glance/releases) and double-click it (per-user install, no admin prompt). It:
 
 - copies the app to `%LocalAppData%\Programs\Glance`
 - adds a **Run** registry entry so Glance starts with Windows (toggle in the tray menu)
@@ -21,7 +21,7 @@ Uninstall from *Settings → Apps* like any other program. Requires Windows 10 2
 the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) (Windows prompts
 with a download link if it is missing) and the WebView2 runtime (ships with Windows 11 / Edge).
 
-Silent install: `msiexec /i Glance-2.0.0.msi /qn`
+Silent install: `msiexec /i Glance-2.0.1.msi /qn`
 
 ## Keys (while the preview is focused)
 
@@ -77,4 +77,5 @@ Needs the .NET 10 SDK (`dotnet`). Produces `publish\` (the app) and `dist\Glance
 - `installer/` — WiX package
 - Log: `%LocalAppData%\Glance\glance.log`
 
-The original Python/Qt implementation lives on the `main` branch.
+The original Python/Qt implementation is in the history at
+[`e43b7d5`](https://github.com/m-Xone/glance/tree/e43b7d558cfdb00223e6333943a9e8c060bfb160).

@@ -35,8 +35,7 @@ internal sealed class WebView : Panel, IViewer
 
     async Task Init()
     {
-        var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(_cacheDir, "WebView2"),
-            new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = "--disable-features=msSmartScreenProtection" });
+        var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(_cacheDir, "WebView2"));
         await _web.EnsureCoreWebView2Async(env);
         var cw = _web.CoreWebView2;
         cw.Settings.AreDevToolsEnabled = false;
@@ -86,16 +85,17 @@ document.addEventListener('keydown', function(e){
             }
             case ".pptx": case ".pptm": case ".potx": case ".potm":
             {
-                var (html, w, h) = Office.PptxToHtml(path);
+                var nonce = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16));
+                var (html, w, h) = Office.PptxToHtml(path, nonce);
                 _pages = Math.Max(1, CountOccurrences(html, "<div class='slide'"));
                 Natural = new Size((int)(w * 1.6), (int)(h * 1.6));
-                nav = () => NavigateHtml(html, dir);
+                nav = () => NavigateHtml(html, dir, nonce);
                 Meta = $"{_pages} slide{(_pages != 1 ? "s" : "")}";
                 break;
             }
             case ".svg":
             {
-                var uri = new Uri(path).AbsoluteUri;
+                var uri = AttrUri(path);
                 var html = "<html><body style='margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#e9e9e9'>" +
                            $"<img src='{uri}' style='max-width:96vw;max-height:96vh'></body></html>";
                 nav = () => NavigateHtml(html, dir);
@@ -118,12 +118,20 @@ document.addEventListener('keydown', function(e){
         return n;
     }
 
-    void NavigateHtml(string html, string baseDir)
+    /// <summary>file:// URI safe inside a quoted attribute (Uri leaves apostrophes unescaped).</summary>
+    static string AttrUri(string path) => Html.Escape(new Uri(path).AbsoluteUri.Replace("'", "%27"));
+
+    /// <summary>Show HTML we generated from a document. A CSP blocks every script except our own (by nonce),
+    /// so even a converter bug can't let document content run code.</summary>
+    void NavigateHtml(string html, string baseDir, string? scriptNonce = null)
     {
         // Always go through a file so relative images resolve and there is no 2 MB NavigateToString limit.
-        var baseHref = new Uri(baseDir.TrimEnd('\\', '/') + "\\").AbsoluteUri;
+        var script = scriptNonce != null ? $"'nonce-{scriptNonce}'" : "'none'";
+        var prefix = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data: file: https: http:; " +
+                     $"style-src 'unsafe-inline'; script-src {script}; form-action 'none'\">" +
+                     $"<base href='{AttrUri(baseDir.TrimEnd('\\', '/') + "\\")}'>";
         int head = html.IndexOf("<head>", StringComparison.OrdinalIgnoreCase);
-        html = head >= 0 ? html.Insert(head + 6, $"<base href='{baseHref}'>") : $"<base href='{baseHref}'>" + html;
+        html = head >= 0 ? html.Insert(head + 6, prefix) : prefix + html;
         Directory.CreateDirectory(_cacheDir);
         var file = Path.Combine(_cacheDir, "preview.html");
         File.WriteAllText(file, html);
